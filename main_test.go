@@ -835,3 +835,89 @@ func TestLoadIgnoreRulesRejectsNonRegular(t *testing.T) {
 	is.HasErr(err)
 	is.Eq(ig.skip("node_modules"), true)
 }
+
+func TestPipeOutputLongLine(t *testing.T) {
+	is := is.New(t)
+
+	out := &output{}
+	proc := &process{name: "web", color: 2, output: out}
+	out.init([]*process{proc})
+
+	pr, pw, err := os.Pipe()
+	is.NoErr(err)
+	defer pr.Close()
+
+	outR, outW, err := os.Pipe()
+	is.NoErr(err)
+	defer outR.Close()
+
+	originalStdout := os.Stdout
+	os.Stdout = outW
+	defer func() { os.Stdout = originalStdout }()
+
+	out.pipeOutput(proc, pr)
+
+	const longLen = 200 << 10
+	writeDone := make(chan error, 1)
+	go func() {
+		payload := make([]byte, 0, longLen+len("\nafter long line\n"))
+		payload = append(payload, bytes.Repeat([]byte("a"), longLen)...)
+		payload = append(payload, "\nafter long line\n"...)
+		_, werr := pw.Write(payload)
+		if cerr := pw.Close(); werr == nil {
+			werr = cerr
+		}
+		writeDone <- werr
+	}()
+
+	seenAfter := make(chan struct{})
+	var gotA int
+	var gotErr error
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		reader := bufio.NewReaderSize(outR, maxLineBytes*2)
+		for {
+			line, err := reader.ReadString('\n')
+			if len(line) > 0 {
+				if _, body, ok := strings.Cut(line, "| "); ok {
+					body = strings.TrimSuffix(body, "\n")
+					if body == "after long line" {
+						close(seenAfter)
+						return
+					}
+					gotA += strings.Count(body, "a")
+				}
+			}
+			if err != nil {
+				gotErr = err
+				return
+			}
+		}
+	}()
+
+	select {
+	case err := <-writeDone:
+		is.NoErr(err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("writer blocked on long line")
+	}
+
+	select {
+	case <-seenAfter:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for line after long line")
+	}
+
+	// Lock out.mutex to synchronize with the last writeLine call before
+	// restoring os.Stdout and inspecting out.buf.
+	out.mutex.Lock()
+	bufCap := cap(out.buf)
+	out.mutex.Unlock()
+
+	is.NoErr(outW.Close())
+	<-readDone
+	is.NoErr(gotErr)
+	is.Eq(gotA, longLen)
+	is.True(bufCap <= maxLineBytes*2)
+}

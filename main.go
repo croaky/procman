@@ -31,6 +31,7 @@ import (
 const (
 	timeout        = 5 * time.Second
 	debounce       = 100 * time.Millisecond
+	maxLineBytes   = 64 << 10
 	maxIgnoreBytes = 1 << 20
 	maxIgnoreRules = 10000
 	maxIgnoreLine  = 4096
@@ -417,21 +418,27 @@ func (out *output) init(procs []*process) {
 }
 
 // pipeOutput reads lines from ptyFile and writes them with a prefix.
+// It splits a line longer than maxLineBytes into pieces of at most
+// maxLineBytes so the reader keeps draining ptyFile with bounded memory.
 func (out *output) pipeOutput(proc *process, ptyFile *os.File) {
 	out.mutex.Lock()
 	out.pipes[proc] = ptyFile
 	out.mutex.Unlock()
 
 	go func() {
-		scanner := bufio.NewScanner(ptyFile)
-		for scanner.Scan() {
-			out.writeLine(proc, scanner.Bytes())
-		}
-		// EIO is how the master side of a pty reports that the child
-		// closed the slave, which is every process exiting normally.
-		if err := scanner.Err(); err != nil &&
-			!errors.Is(err, os.ErrClosed) && !errors.Is(err, syscall.EIO) {
-			out.writeErr(proc, err)
+		reader := bufio.NewReaderSize(ptyFile, maxLineBytes)
+		for {
+			line, _, err := reader.ReadLine()
+			if err != nil {
+				// EIO is how the master side of a pty reports that the child
+				// closed the slave, which is every process exiting normally.
+				if !errors.Is(err, io.EOF) &&
+					!errors.Is(err, os.ErrClosed) && !errors.Is(err, syscall.EIO) {
+					out.writeErr(proc, err)
+				}
+				return
+			}
+			out.writeLine(proc, line)
 		}
 	}()
 }
