@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -773,6 +774,86 @@ func TestSignalSkipsReapedProcess(t *testing.T) {
 	is.Eq(buf.String(), "")
 
 	mgr.wait()
+}
+
+// stubbornMember is a command whose shell exits on SIGINT while its
+// child ignores SIGINT and SIGHUP. It writes the child PID to member.
+const stubbornMember = "trap '' INT HUP; sleep 30 & trap - INT; " +
+	"echo $! > member.tmp; mv member.tmp member; wait"
+
+// memberPID waits for the command to write the member file.
+func memberPID(t *testing.T) int {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		if b, err := os.ReadFile("member"); err == nil {
+			pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove("member"); err != nil {
+				t.Fatal(err)
+			}
+			return pid
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("timeout waiting for member PID")
+	return 0
+}
+
+func waitGone(t *testing.T, pid int) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		if syscall.Kill(pid, 0) == syscall.ESRCH {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("process %d is still alive", pid)
+}
+
+func TestGroupMemberKilledOnRestartAndShutdown(t *testing.T) {
+	is := is.New(t)
+	t.Chdir(t.TempDir())
+
+	out := &output{}
+	proc := &process{name: "web", cmdStr: stubbornMember, output: out, watchPatterns: []string{"*.rb"}}
+	mgr := &manager{output: out, procs: []*process{proc}}
+	out.init(mgr.procs)
+	mgr.setupSignalHandling()
+	go mgr.waitForExit()
+
+	is.NoErr(mgr.runProcess(proc))
+	first := memberPID(t)
+
+	mgr.restart(proc)
+	waitGone(t, first)
+	second := memberPID(t)
+
+	mgr.triggerDone()
+	mgr.wait()
+	waitGone(t, second)
+}
+
+func TestGroupMemberKilledWhenLeaderExits(t *testing.T) {
+	is := is.New(t)
+	t.Chdir(t.TempDir())
+
+	out := &output{}
+	proc := &process{
+		name:          "web",
+		cmdStr:        "trap '' INT HUP; sleep 30 & echo $! > member.tmp; mv member.tmp member",
+		output:        out,
+		watchPatterns: []string{"*.rb"},
+	}
+	mgr := &manager{output: out, procs: []*process{proc}}
+	out.init(mgr.procs)
+	mgr.setupSignalHandling()
+
+	is.NoErr(mgr.runProcess(proc))
+	pid := memberPID(t)
+	mgr.wait()
+	waitGone(t, pid)
 }
 
 func TestRunProcessReturnsStartError(t *testing.T) {

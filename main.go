@@ -35,6 +35,7 @@ const (
 	maxIgnoreBytes = 1 << 20
 	maxIgnoreRules = 10000
 	maxIgnoreLine  = 4096
+	groupPoll      = 20 * time.Millisecond
 )
 
 var (
@@ -79,9 +80,10 @@ type process struct {
 	watchPatterns []string
 
 	restartMu sync.Mutex // serializes restarts for this process
-	mu        sync.Mutex // guards cmd and cmdDone
+	mu        sync.Mutex // guards cmd, cmdDone, and sent
 	cmd       *exec.Cmd
-	cmdDone   chan struct{} // closed when cmd.Wait() returns
+	cmdDone   chan struct{}  // closed when the process group stops
+	sent      syscall.Signal // last signal sent to the process group
 }
 
 // output manages the output display of processes
@@ -327,6 +329,7 @@ func (mgr *manager) runProcess(proc *process) error {
 	proc.mu.Lock()
 	proc.cmd = cmd
 	proc.cmdDone = cmdDone
+	proc.sent = 0
 	proc.mu.Unlock()
 	mgr.mu.Unlock()
 
@@ -334,6 +337,11 @@ func (mgr *manager) runProcess(proc *process) error {
 
 	go func() {
 		_ = cmd.Wait()
+		// Only signal done for unwatched processes.
+		if len(proc.watchPatterns) == 0 {
+			mgr.triggerDone()
+		}
+		proc.stopGroup(cmd.Process.Pid)
 		proc.mu.Lock()
 		if proc.cmd == cmd {
 			proc.cmd = nil
@@ -341,10 +349,6 @@ func (mgr *manager) runProcess(proc *process) error {
 		proc.mu.Unlock()
 		proc.output.closePipe(proc, ptyFile)
 		close(cmdDone)
-		// Only signal done for unwatched processes.
-		if len(proc.watchPatterns) == 0 {
-			mgr.triggerDone()
-		}
 		mgr.releaseActive()
 	}()
 	return nil
@@ -389,7 +393,42 @@ func (proc *process) kill() {
 	proc.signal(syscall.SIGKILL)
 }
 
-// signal sends sig to the process group if the child is still running.
+// stopGroup runs after the group leader pid exits. It returns when the
+// group has no live member, or after the group got SIGKILL.
+//
+// The leader is already reaped here. A live member keeps the group ID
+// reserved, so a signal cannot reach an unrelated group.
+func (proc *process) stopGroup(pid int) {
+	var deadline <-chan time.Time
+	// Shutdown stops an unwatched definition. No other code stops a
+	// watched definition that exits by itself.
+	if len(proc.watchPatterns) > 0 && proc.lastSignal() == 0 && groupAlive(pid) {
+		proc.interrupt()
+		deadline = time.After(timeout)
+	}
+	for groupAlive(pid) && proc.lastSignal() != syscall.SIGKILL {
+		select {
+		case <-deadline:
+			proc.kill()
+		case <-time.After(groupPoll):
+		}
+	}
+}
+
+// groupAlive reports whether the process group pid has a live member.
+// macOS returns EPERM, not success, for a group that holds only zombies.
+func groupAlive(pid int) bool {
+	return syscall.Kill(-pid, 0) == nil
+}
+
+// lastSignal returns the last signal sent to the process group.
+func (proc *process) lastSignal() syscall.Signal {
+	proc.mu.Lock()
+	defer proc.mu.Unlock()
+	return proc.sent
+}
+
+// signal sends sig to the process group until the group stops.
 func (proc *process) signal(sig syscall.Signal) {
 	proc.mu.Lock()
 	var pid int
@@ -401,8 +440,10 @@ func (proc *process) signal(sig syscall.Signal) {
 		return
 	}
 	err := syscall.Kill(-pid, sig)
+	proc.sent = sig
 	proc.mu.Unlock()
-	if err != nil && !errors.Is(err, syscall.ESRCH) {
+	// EPERM is how macOS reports a group that holds only zombies.
+	if err != nil && !errors.Is(err, syscall.ESRCH) && !errors.Is(err, syscall.EPERM) {
 		proc.output.writeErr(proc, err)
 	}
 }

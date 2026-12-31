@@ -59,6 +59,10 @@ this shutdown when it exits.
 
 `procman` runs exactly one process per definition.
 
+A definition stops when its process group has no live process. This applies
+to shutdown, to restart, and to a command that exits by itself. After 5s,
+`procman` sends `SIGKILL` to the group.
+
 It runs the processes in `Procfile.dev` "as-is";
 It does not load environment variables from `.env` before running.
 
