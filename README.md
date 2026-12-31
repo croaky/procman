@@ -78,6 +78,9 @@ consume watch descriptors. `.git` and `node_modules` are pruned whether
 or not `.gitignore` names them: a project that has stopped building with
 npm drops the entry and leaves the tree on disk, and watching it costs
 descriptors and, if anything in it is a stale symlink, an error.
+A pruned directory also prunes every directory below it. One exception: a
+`.gitignore` rule does not apply above the literal prefix of a pattern.
+Thus `tmp/cache/**/*.rb` watches `tmp/cache` when `.gitignore` names `tmp`.
 Processes without a watch annotation run without file watching.
 Changes are debounced (100ms) to avoid rapid restarts.
 On change, procman sends SIGINT, waits for the process to exit, then restarts it.

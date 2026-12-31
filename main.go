@@ -553,6 +553,7 @@ func watchDirs(procs []*process, ignore *ignoreRules) map[string]bool {
 	walked := make(map[string]bool)
 	for _, proc := range procs {
 		for _, pattern := range proc.watchPatterns {
+			base := nonGlobBaseDir(pattern)
 			matches, err := doublestar.Glob(os.DirFS("."), pattern, doublestar.WithNoFollow())
 			if err != nil {
 				proc.output.writeErr(proc, fmt.Errorf("glob %q: %v", pattern, err))
@@ -560,16 +561,15 @@ func watchDirs(procs []*process, ignore *ignoreRules) map[string]bool {
 			}
 			for _, m := range matches {
 				dir := filepath.Dir(m)
-				if !dirs[dir] && !ignore.skip(dir) && insideRoot(rootReal, dir) {
+				if !dirs[dir] && !ignore.pruned(base, dir) && insideRoot(rootReal, dir) {
 					dirs[dir] = true
 				}
 			}
-			base := nonGlobBaseDir(pattern)
 			if walked[base] {
 				continue
 			}
 			walked[base] = true
-			if !insideRoot(rootReal, base) {
+			if ignore.pruned(base, base) || !insideRoot(rootReal, base) {
 				continue
 			}
 			_ = filepath.WalkDir(base, func(path string, d os.DirEntry, err error) error {
@@ -713,6 +713,21 @@ func escapeBraces(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
+}
+
+// pruned reports whether dir or one of its ancestors is pruned. base is
+// the literal directory prefix of a watch pattern. An alwaysSkip name
+// prunes at any depth. A .gitignore rule applies to base and below, not
+// above it, because the pattern names those directories.
+func (ig *ignoreRules) pruned(base, dir string) bool {
+	above := false
+	for p := dir; p != "." && p != string(filepath.Separator); p = filepath.Dir(p) {
+		if alwaysSkip[filepath.Base(p)] || (!above && ig.skip(p)) {
+			return true
+		}
+		above = above || p == base
+	}
+	return false
 }
 
 // skip reports whether a directory path should be pruned from the walk.

@@ -353,21 +353,40 @@ func TestWatchDirs(t *testing.T) {
 	is := is.New(t)
 
 	tree := watchTree(t, 2)
-	is.NoErr(os.MkdirAll("tmp/cache", 0755))
-	is.NoErr(os.WriteFile("tmp/cache/a.go", nil, 0644))
-
+	for _, dir := range []string{"tmp/cache/deep", "d0/node_modules/a/b", ".git/a/b"} {
+		is.NoErr(os.MkdirAll(dir, 0755))
+		is.NoErr(os.WriteFile(filepath.Join(dir, "a.go"), nil, 0644))
+	}
 	procs := []*process{
 		{name: "web", watchPatterns: []string{"**/*.go", "**/*.hml"}},
 		{name: "worker", watchPatterns: []string{"d0/**/*.go"}},
 	}
 	got := watchDirs(procs, &ignoreRules{rules: []ignoreRule{{pattern: "tmp"}}})
 
-	// The walk prunes tmp, but the glob still finds a match under it.
-	want := map[string]bool{"tmp/cache": true}
+	want := map[string]bool{}
 	for _, d := range tree {
 		want[d] = true
 	}
 	is.Eq(got, want)
+}
+
+func TestWatchDirsLiteralPrefix(t *testing.T) {
+	is := is.New(t)
+
+	t.Chdir(t.TempDir())
+	for _, dir := range []string{"tmp/cache/tmp/x", "node_modules/a"} {
+		is.NoErr(os.MkdirAll(dir, 0755))
+		is.NoErr(os.WriteFile(filepath.Join(dir, "a.go"), nil, 0644))
+	}
+
+	// The pattern names tmp/cache, so the tmp rule does not apply above
+	// it. node_modules is pruned even when the pattern names it.
+	procs := []*process{
+		{name: "web", watchPatterns: []string{"tmp/cache/**/*.go", "node_modules/a/*.go"}},
+	}
+	got := watchDirs(procs, &ignoreRules{rules: []ignoreRule{{pattern: "tmp"}}})
+
+	is.Eq(got, map[string]bool{"tmp/cache": true})
 }
 
 func BenchmarkWatchDirs(b *testing.B) {
