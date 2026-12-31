@@ -2,8 +2,8 @@ github.com/bmatcuk/doublestar/v4 v4.10.0 h1:zU9WiOla1YA122oLM6i4EXvGW62DvKZVxIe6
 github.com/bmatcuk/doublestar/v4 v4.10.0/go.mod h1:xBQ8jztBU6kakFMg+8WGxn0c6z1fTSPVIjEY1Wr7jzc=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
 github.com/creack/pty v1.1.24/go.mod h1:08sCNb52WyoAwi2QDyzUCTgcvVFhUzewun7wtTfvcwE=
-github.com/croaky/is v0.2.2 h1:vwVzc/mgoyt2ns7IoO8AvBv40d+hHMN0e/vJMBHcr5o=
-github.com/croaky/is v0.2.2/go.mod h1:4lfbXjYXhoL48bgdJ8hcTNU21x3G0cKYGSDUQRce/d4=
+github.com/croaky/is v0.3.0 h1:gcSO156J9mynvOh1PcP2tohKUHkUSpMblx1Bk6gfrhk=
+github.com/croaky/is v0.3.0/go.mod h1:4lfbXjYXhoL48bgdJ8hcTNU21x3G0cKYGSDUQRce/d4=
 github.com/fsnotify/fsnotify v1.9.0 h1:2Ml+OJNzbYCTzsxtv8vKSFD9PbJjmhYF14k/jKC7S9k=
 github.com/fsnotify/fsnotify v1.9.0/go.mod h1:8jBTzvmWwFyi3Pb8djgCCO5IBqzKJ/Jwo8TRcHyHii0=
 github.com/google/go-cmdtest v0.4.1-0.20220921163831-55ab3332a786 h1:rcv+Ippz6RAtvaGgKxc+8FQIpxHgsF+HBzPyYL2cyVU=
