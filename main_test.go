@@ -371,6 +371,25 @@ func TestWatchDirs(t *testing.T) {
 	is.Eq(got, want)
 }
 
+func TestWatchDirsKeepsRoot(t *testing.T) {
+	for _, rule := range []string{".*", "*", "/*"} {
+		t.Run(rule, func(t *testing.T) {
+			is := is.New(t)
+
+			t.Chdir(t.TempDir())
+			is.NoErr(os.MkdirAll("lib", 0755))
+			is.NoErr(os.MkdirAll(".cache", 0755))
+			is.NoErr(os.WriteFile(".gitignore", []byte(rule+"\n!lib\n"), 0644))
+			ig, err := loadIgnoreRules(".gitignore")
+			is.NoErr(err)
+
+			// No file matches yet, so only the walk can find lib.
+			procs := []*process{{name: "web", watchPatterns: []string{"**/*.go"}}}
+			is.Eq(watchDirs(procs, ig), map[string]bool{".": true, "lib": true})
+		})
+	}
+}
+
 func TestWatchDirsLiteralPrefix(t *testing.T) {
 	is := is.New(t)
 

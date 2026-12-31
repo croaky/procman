@@ -775,6 +775,10 @@ func (ig *ignoreRules) pruned(base, dir string) bool {
 // path is relative to the walk root (and thus the repo root).
 func (ig *ignoreRules) skip(path string) bool {
 	clean := filepath.ToSlash(filepath.Clean(path))
+	// Git applies no rule to the root, but ".*" and "*" match ".".
+	if clean == "." {
+		return false
+	}
 	base := filepath.Base(clean)
 	if alwaysSkip[base] {
 		return true
