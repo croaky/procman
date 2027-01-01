@@ -121,6 +121,14 @@ func TestParseProcfile(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name:    "Watch patterns with a dot-slash prefix",
+			content: "www: go run ./cmd/www  # watch: ./**/*.go,./ui/**/*.hml",
+			want: []procDef{
+				{name: "www", cmd: "go run ./cmd/www", watchPatterns: []string{"**/*.go", "ui/**/*.hml"}},
+			},
+			wantErr: false,
+		},
+		{
 			name:    "Mixed with and without watch",
 			content: "web: ruby web.rb  # watch: *.rb\nesbuild: bun build",
 			want: []procDef{

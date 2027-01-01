@@ -11,16 +11,16 @@ go install github.com/croaky/procman@main
 Define your process definitions in `Procfile.dev`. For example:
 
 ```txt
-clock: bundle exec ruby cmd/clock.rb
-esbuild: bun run buildwatch
-queues: bundle exec ruby cmd/queues.rb
-web: bundle exec ruby cmd/web.rb
+clock: go run ./cmd/jobs -clock
+esbuild: ./bin/build-js -watch
+jobs: go run ./cmd/jobs -workers
+www: go run ./cmd/www
 ```
 
 Run processes by naming them in a comma-delimited list:
 
 ```bash
-procman esbuild,web
+procman esbuild,www
 ```
 
 You must list at least one process.
@@ -29,24 +29,8 @@ There are no options or flags.
 The output from multiple processes will be combined. For example:
 
 ```txt
-esbuild |
-esbuild | > buildwatch
-esbuild | > node build.mjs --watch
-esbuild |
 esbuild | watching...
-web     | [67296] Puma starting in cluster mode...
-web     | [67296] * Puma version: 6.4.2 (ruby 3.3.0-p0) ("The Eagle of Durango")
-web     | [67296] *  Min threads: 12
-web     | [67296] *  Max threads: 12
-web     | [67296] *  Environment: development
-web     | [67296] *   Master PID: 67296
-web     | [67296] *      Workers: 2
-web     | [67296] *     Restarts: (✔) hot (✖) phased
-web     | [67296] * Preloading application
-web     | [67296] * Listening on http://0.0.0.0:3000
-web     | [67296] Use Ctrl-C to stop
-web     | [67296] - Worker 1 (PID: 67331) booted in 0.9s, phase: 0
-web     | [67296] - Worker 0 (PID: 67330) booted in 0.9s, phase: 0
+www     | listening on http://app.localhost:3000
 ```
 
 `procman` will run its processes until it receives a SIGINT (`Ctrl+C`),
@@ -71,11 +55,12 @@ It does not load environment variables from `.env` before running.
 Add `# watch: PATTERNS` to automatically restart a process when files change:
 
 ```txt
-web: bundle exec ruby cmd/web.rb  # watch: lib/**/*.rb,ui/**/*.haml
-esbuild: bun run buildwatch
+esbuild: ./bin/build-js -watch
+www: go run ./cmd/www  # watch: **/*.go,**/*.sql,ui/views/**/*.hml
 ```
 
 Patterns are relative to the directory containing `Procfile.dev`.
+A pattern can start with `./`: `./**/*.go` and `**/*.go` match the same files.
 Glob patterns support `*` (single directory) and `**` (recursive).
 Directories matched by `.gitignore` are pruned, so build output doesn't
 consume watch descriptors. `.git` and `node_modules` are pruned whether
@@ -84,7 +69,7 @@ npm drops the entry and leaves the tree on disk, and watching it costs
 descriptors and, if anything in it is a stale symlink, an error.
 A pruned directory also prunes every directory below it. One exception: a
 `.gitignore` rule does not apply above the literal prefix of a pattern.
-Thus `tmp/cache/**/*.rb` watches `tmp/cache` when `.gitignore` names `tmp`.
+Thus `tmp/cache/**/*.go` watches `tmp/cache` when `.gitignore` names `tmp`.
 Processes without a watch annotation run without file watching.
 Changes are debounced (100ms) to avoid rapid restarts.
 On change, procman sends SIGINT, waits for the process to exit, then restarts it.

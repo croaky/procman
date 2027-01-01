@@ -206,7 +206,10 @@ func parseProcfile(r io.Reader) ([]procDef, error) {
 }
 
 // parseWatchPatterns extracts watch patterns from a comment string.
-// Example: "watch: lib/**/*.rb,ui/**/*.haml"
+// Example: "watch: **/*.go,ui/**/*.hml"
+//
+// It removes a leading "./" from each pattern, because relPath gives
+// the path of a changed file without one.
 func parseWatchPatterns(comment string) []string {
 	_, after, found := strings.Cut(comment, "watch:")
 	if !found {
@@ -215,7 +218,7 @@ func parseWatchPatterns(comment string) []string {
 	watchStr := strings.TrimSpace(after)
 	var patterns []string
 	for p := range strings.SplitSeq(watchStr, ",") {
-		if p = strings.TrimSpace(p); p != "" {
+		if p = strings.TrimPrefix(strings.TrimSpace(p), "./"); p != "" {
 			patterns = append(patterns, p)
 		}
 	}
